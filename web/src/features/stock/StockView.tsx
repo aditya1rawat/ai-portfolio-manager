@@ -658,30 +658,6 @@ export const StockView = ({
           </div>
         </div>
       </div>
-
-      {/* AI Assistant Prompt Bar */}
-      <div className="p-6 border-t border-slate-800/50 bg-slate-900/30">
-        <div className="relative group max-w-4xl mx-auto">
-          <div className="absolute -inset-0.5 bg-gradient-to-r from-primary to-purple-600 rounded-xl opacity-20 group-hover:opacity-40 transition duration-500 blur"></div>
-          <div className="relative flex items-center bg-slate-900 rounded-xl border border-slate-800 px-4 py-3 shadow-xl">
-            <Wand2 className="w-5 h-5 text-primary mr-3 animate-pulse" />
-            <input
-              type="text"
-              placeholder={`Ask anything about ${data.name}...`}
-              className="bg-transparent border-none text-sm text-white placeholder-slate-500 focus:outline-none flex-1"
-            />
-            <div className="flex items-center gap-2 text-slate-500">
-              <button className="p-1.5 hover:bg-slate-800 rounded-lg hover:text-white transition-colors">
-                <BrainCircuit size={16} />
-              </button>
-              <div className="w-px h-4 bg-slate-800 mx-1"></div>
-              <button className="p-1.5 bg-slate-800 hover:bg-slate-700 text-white rounded-lg transition-colors">
-                <ArrowLeft size={16} className="rotate-180" />
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
     </div>
   );
 };
