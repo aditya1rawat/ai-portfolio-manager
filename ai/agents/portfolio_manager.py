@@ -24,7 +24,7 @@ Research notes:
 
 Task:
 - Give a clear recommendation: BUY, HOLD, TRIM, or SELL
-- Provide rationale (3–6 sentences)
+- Provide rationale and base them off of the research notes
 - State explicit risk factors
 """
 

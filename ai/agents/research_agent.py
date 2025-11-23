@@ -28,7 +28,7 @@ Raw tool outputs:
 - News: {news}
 - Risk tags: {risk_tags}
 
-Write a concise research note (3–6 sentences).
+Write a detailed analysis of the given stock.
 No recommendations; only neutral analysis.
 """
 
