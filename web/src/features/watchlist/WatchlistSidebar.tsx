@@ -41,7 +41,7 @@ export const WatchlistSidebar = ({
 
   // Load from local storage
   useEffect(() => {
-    const saved = localStorage.getItem("marketmind_watchlists");
+    const saved = localStorage.getItem("hivance_watchlists");
     if (saved) {
       try {
         setWatchlists(JSON.parse(saved));
@@ -56,7 +56,7 @@ export const WatchlistSidebar = ({
   // Save to local storage
   useEffect(() => {
     if (watchlists.length > 0) {
-      localStorage.setItem("marketmind_watchlists", JSON.stringify(watchlists));
+      localStorage.setItem("hivance_watchlists", JSON.stringify(watchlists));
     }
   }, [watchlists]);
 

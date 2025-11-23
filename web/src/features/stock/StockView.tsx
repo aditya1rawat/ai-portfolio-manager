@@ -39,7 +39,7 @@ const formatTime = (timeStr: string) => {
 
 type WatchlistStatus = "idle" | "added" | "exists" | "error";
 
-const WATCHLIST_STORAGE_KEY = "marketmind_watchlists";
+const WATCHLIST_STORAGE_KEY = "hivance_watchlists";
 const SUMMARY_COLLAPSE_LENGTH = 360;
 const FALLBACK_WATCHLIST: Watchlist = {
   id: "quick-captures",
@@ -144,9 +144,7 @@ export const StockView = ({
     }
 
     try {
-      const storedLists = window.localStorage.getItem(
-        WATCHLIST_STORAGE_KEY
-      );
+      const storedLists = window.localStorage.getItem(WATCHLIST_STORAGE_KEY);
       let lists: Watchlist[] = [];
 
       if (storedLists) {
@@ -299,7 +297,9 @@ export const StockView = ({
             </button>
           </div>
           {watchlistStatus !== "idle" && (
-            <span className={`text-[11px] font-medium ${watchlistMessageClass}`}>
+            <span
+              className={`text-[11px] font-medium ${watchlistMessageClass}`}
+            >
               {watchlistMessage}
             </span>
           )}
@@ -337,9 +337,17 @@ export const StockView = ({
                   <div className="text-sm text-slate-500 mb-1">After Hours</div>
                   <div className="text-xl font-mono text-slate-300">
                     ${data.afterHours}{" "}
-                    <span className="text-xs ml-1" style={{ color: Number(data.afterHoursChange) >= 0 ? "#10b981" : "#ef4444" }}>
+                    <span
+                      className="text-xs ml-1"
+                      style={{
+                        color:
+                          Number(data.afterHoursChange) >= 0
+                            ? "#10b981"
+                            : "#ef4444",
+                      }}
+                    >
                       {Number(data.afterHoursChange) >= 0 ? "+" : ""}
-                      {0.00}%
+                      {0.0}%
                     </span>
                   </div>
                 </div>
@@ -372,16 +380,21 @@ export const StockView = ({
                       const now = new Date();
                       // Convert to US Eastern Time
                       const nowEST = new Date(
-                        now.toLocaleString("en-US", { timeZone: "America/New_York" })
+                        now.toLocaleString("en-US", {
+                          timeZone: "America/New_York",
+                        })
                       );
                       const day = nowEST.getDay(); // 0=Sunday, 6=Saturday
                       const hours = nowEST.getHours();
                       const minutes = nowEST.getMinutes();
                       const openMinutes = 9 * 60 + 30; // 9:30am
-                      const closeMinutes = 16 * 60;    // 4:00pm
+                      const closeMinutes = 16 * 60; // 4:00pm
                       const nowMinutes = hours * 60 + minutes;
                       const isWeekday = day >= 1 && day <= 5;
-                      const isOpen = isWeekday && nowMinutes >= openMinutes && nowMinutes < closeMinutes;
+                      const isOpen =
+                        isWeekday &&
+                        nowMinutes >= openMinutes &&
+                        nowMinutes < closeMinutes;
                       return isOpen ? "Market Open" : "Market Closed";
                     })()}
                   </div>
