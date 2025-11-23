@@ -1,0 +1,5 @@
+{
+  "name": "MarketMind AI",
+  "description": "Your AI-powered hedge fund investment committee. A multi-agent system analyzing assets and events to provide actionable financial intelligence.",
+  "requestFramePermissions": []
+}
