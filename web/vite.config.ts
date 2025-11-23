@@ -19,6 +19,8 @@ export default defineConfig(({ mode }) => {
       "process.env.TWELVE_DATA_API_KEY": JSON.stringify(
         env.TWELVE_DATA_API_KEY
       ),
+      "process.env.FMP_API_KEY": JSON.stringify(env.FMP_API_KEY),
+      "process.env.FINNHUB_API_KEY": JSON.stringify(env.FINNHUB_API_KEY),
     },
     resolve: {
       alias: {

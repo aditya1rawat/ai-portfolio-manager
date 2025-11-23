@@ -3,7 +3,6 @@ import {
   ChevronDown,
   ChevronUp,
   Plus,
-  MoreHorizontal,
   Trash2,
   ListPlus,
   Search,
@@ -231,12 +230,6 @@ export const WatchlistSidebar = ({
     <div className="w-72 space-y-6 shrink-0 h-full flex flex-col">
       <div className="flex items-center justify-between text-slate-200 mb-2">
         <div className="flex items-center gap-2 font-medium">Lists</div>
-        <div className="flex gap-2 text-slate-500">
-          <MoreHorizontal
-            size={16}
-            className="cursor-pointer hover:text-white"
-          />
-        </div>
       </div>
 
       <div className="flex-1 overflow-y-auto pr-2 custom-scrollbar space-y-6">

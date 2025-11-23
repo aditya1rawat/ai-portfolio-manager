@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { Fragment, useEffect, useRef, useState, type FC } from "react";
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -16,6 +16,7 @@ import {
   MoreHorizontal,
 } from "lucide-react";
 import { NewsItem, useMarketNews, useStockData } from "@/features/market";
+import type { Watchlist } from "@/types";
 
 const formatTime = (timeStr: string) => {
   if (!timeStr) return "";
@@ -36,6 +37,21 @@ const formatTime = (timeStr: string) => {
   return `${Math.floor(diffHours / 24)}d ago`;
 };
 
+type WatchlistStatus = "idle" | "added" | "exists" | "error";
+
+const WATCHLIST_STORAGE_KEY = "marketmind_watchlists";
+const SUMMARY_COLLAPSE_LENGTH = 360;
+const FALLBACK_WATCHLIST: Watchlist = {
+  id: "quick-captures",
+  name: "Quick Captures",
+  items: [],
+  isExpanded: true,
+};
+
+const SkeletonLine: FC<{ className?: string }> = ({ className = "" }) => (
+  <div className={`animate-pulse rounded-md bg-slate-800/60 ${className}`} />
+);
+
 export const StockView = ({
   ticker,
   onBack,
@@ -43,16 +59,28 @@ export const StockView = ({
   ticker: string;
   onBack: () => void;
 }) => {
-  const [timeRange, setTimeRange] = useState("1D");
+  const [timeRange, setTimeRange] = useState("YTD");
+  const [isSummaryExpanded, setSummaryExpanded] = useState(false);
   const {
     data,
     loading: stockLoading,
     error: stockError,
   } = useStockData(ticker, timeRange);
   const { news, loading: newsLoading } = useMarketNews(ticker);
+  const [watchlistStatus, setWatchlistStatus] =
+    useState<WatchlistStatus>("idle");
+  const statusResetRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (statusResetRef.current) {
+        clearTimeout(statusResetRef.current);
+      }
+    };
+  }, []);
 
   if (stockLoading)
-    return <div className="p-8 text-slate-500">Loading stock data...</div>;
+    return <StockViewSkeleton onBack={onBack} ticker={ticker} />;
   if (stockError || !data)
     return (
       <div className="p-8 text-red-500">
@@ -97,6 +125,115 @@ export const StockView = ({
 
   const chartPath = generateChartPath(800, 300);
 
+  const scheduleWatchlistStatus = (status: WatchlistStatus) => {
+    setWatchlistStatus(status);
+    if (statusResetRef.current) {
+      clearTimeout(statusResetRef.current);
+    }
+    if (status !== "idle") {
+      statusResetRef.current = setTimeout(() => {
+        setWatchlistStatus("idle");
+      }, 2500);
+    }
+  };
+
+  const handleAddToWatchlist = () => {
+    if (typeof window === "undefined") {
+      scheduleWatchlistStatus("error");
+      return;
+    }
+
+    try {
+      const storedLists = window.localStorage.getItem(
+        WATCHLIST_STORAGE_KEY
+      );
+      let lists: Watchlist[] = [];
+
+      if (storedLists) {
+        const parsed = JSON.parse(storedLists);
+        if (Array.isArray(parsed)) {
+          lists = parsed;
+        }
+      }
+
+      if (!lists.length) {
+        lists = [{ ...FALLBACK_WATCHLIST, id: `quick-${Date.now()}` }];
+      }
+
+      let targetIndex = lists.findIndex((list) => !list.isSystem);
+      if (targetIndex === -1) {
+        targetIndex = 0;
+      }
+
+      const targetList = lists[targetIndex] ?? lists[0];
+      const normalizedSymbol = data.symbol.toUpperCase();
+      const currentItems = targetList.items ?? [];
+
+      if (currentItems.includes(normalizedSymbol)) {
+        scheduleWatchlistStatus("exists");
+        return;
+      }
+
+      const updatedList: Watchlist = {
+        ...targetList,
+        items: [normalizedSymbol, ...currentItems],
+      };
+
+      const updatedLists = [...lists];
+      updatedLists[targetIndex] = updatedList;
+
+      window.localStorage.setItem(
+        WATCHLIST_STORAGE_KEY,
+        JSON.stringify(updatedLists)
+      );
+      scheduleWatchlistStatus("added");
+    } catch (error) {
+      console.error("Failed to update watchlist", error);
+      scheduleWatchlistStatus("error");
+    }
+  };
+
+  const addButtonLabel =
+    watchlistStatus === "added"
+      ? "Added"
+      : watchlistStatus === "exists"
+      ? "In Watchlist"
+      : watchlistStatus === "error"
+      ? "Try again"
+      : "Add to Watchlist";
+  const addButtonDisabled =
+    watchlistStatus === "added" || watchlistStatus === "exists";
+  const watchlistMessage =
+    watchlistStatus === "added"
+      ? `${data.symbol} added to your lists.`
+      : watchlistStatus === "exists"
+      ? `${data.symbol} already lives in your lists.`
+      : watchlistStatus === "error"
+      ? "Unable to update watchlist. Please retry."
+      : "";
+  const watchlistMessageClass =
+    watchlistStatus === "error"
+      ? "text-red-400"
+      : watchlistStatus === "exists"
+      ? "text-amber-300"
+      : "text-emerald-400";
+  const websiteUrl =
+    data.website && data.website !== "N/A"
+      ? data.website.startsWith("http")
+        ? data.website
+        : `https://${data.website}`
+      : null;
+  const websiteLabel = websiteUrl
+    ? websiteUrl.replace(/^https?:\/\//i, "").replace(/\/$/, "")
+    : "N/A";
+  const summaryText =
+    data.description?.trim() || "No company overview available.";
+  const shouldTruncateSummary = summaryText.length > SUMMARY_COLLAPSE_LENGTH;
+  const displayedSummary =
+    shouldTruncateSummary && !isSummaryExpanded
+      ? `${summaryText.slice(0, SUMMARY_COLLAPSE_LENGTH).trimEnd()}…`
+      : summaryText;
+
   return (
     <div className="h-full flex flex-col overflow-hidden bg-slate-950/20">
       {/* Header / Nav */}
@@ -140,16 +277,32 @@ export const StockView = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <button className="px-3 py-1.5 rounded-lg border border-slate-700 hover:bg-slate-800 text-xs font-medium text-slate-300 transition-colors">
-            Add to Watchlist
-          </button>
-          <button className="p-2 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white transition-colors">
-            <Share2 size={18} />
-          </button>
-          <button className="p-2 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white transition-colors">
-            <MoreHorizontal size={18} />
-          </button>
+        <div className="flex flex-col items-end gap-1">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleAddToWatchlist}
+              className={`px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
+                addButtonDisabled
+                  ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                  : "border-slate-700 hover:bg-slate-800 text-slate-300"
+              }`}
+              disabled={addButtonDisabled}
+            >
+              {addButtonLabel}
+            </button>
+            <button className="p-2 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white transition-colors">
+              <Share2 size={18} />
+            </button>
+            <button className="p-2 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white transition-colors">
+              <MoreHorizontal size={18} />
+            </button>
+          </div>
+          {watchlistStatus !== "idle" && (
+            <span className={`text-[11px] font-medium ${watchlistMessageClass}`}>
+              {watchlistMessage}
+            </span>
+          )}
         </div>
       </div>
 
@@ -184,8 +337,9 @@ export const StockView = ({
                   <div className="text-sm text-slate-500 mb-1">After Hours</div>
                   <div className="text-xl font-mono text-slate-300">
                     ${data.afterHours}{" "}
-                    <span className="text-xs text-emerald-500 ml-1">
-                      +0.12%
+                    <span className="text-xs ml-1" style={{ color: Number(data.afterHoursChange) >= 0 ? "#10b981" : "#ef4444" }}>
+                      {Number(data.afterHoursChange) >= 0 ? "+" : ""}
+                      {0.00}%
                     </span>
                   </div>
                 </div>
@@ -213,7 +367,23 @@ export const StockView = ({
                   </div>
                   <div className="text-xs text-slate-500 flex items-center gap-2">
                     <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                    Market Open
+                    {(() => {
+                      // NYSE hours: 9:30am - 4:00pm ET, Monday to Friday
+                      const now = new Date();
+                      // Convert to US Eastern Time
+                      const nowEST = new Date(
+                        now.toLocaleString("en-US", { timeZone: "America/New_York" })
+                      );
+                      const day = nowEST.getDay(); // 0=Sunday, 6=Saturday
+                      const hours = nowEST.getHours();
+                      const minutes = nowEST.getMinutes();
+                      const openMinutes = 9 * 60 + 30; // 9:30am
+                      const closeMinutes = 16 * 60;    // 4:00pm
+                      const nowMinutes = hours * 60 + minutes;
+                      const isWeekday = day >= 1 && day <= 5;
+                      const isOpen = isWeekday && nowMinutes >= openMinutes && nowMinutes < closeMinutes;
+                      return isOpen ? "Market Open" : "Market Closed";
+                    })()}
                   </div>
                 </div>
 
@@ -330,46 +500,8 @@ export const StockView = ({
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-            {/* Company Profile */}
-            <div className="col-span-1">
-              <h3 className="text-lg font-semibold text-white mb-4">
-                About {data.name}
-              </h3>
-              <div className="bg-slate-900/40 rounded-xl p-6 border border-slate-800/60">
-                <p className="text-sm text-slate-400 leading-relaxed mb-6">
-                  {data.description}
-                </p>
-                <div className="space-y-3">
-                  <div className="flex items-center gap-3 text-sm text-slate-300">
-                    <Building2 className="w-4 h-4 text-slate-500" />
-                    <span className="text-slate-500">Sector:</span>
-                    <span className="font-medium">{data.sector}</span>
-                  </div>
-                  <div className="flex items-center gap-3 text-sm text-slate-300">
-                    <BarChart2 className="w-4 h-4 text-slate-500" />
-                    <span className="text-slate-500">Industry:</span>
-                    <span className="font-medium">{data.industry}</span>
-                  </div>
-                  <div className="flex items-center gap-3 text-sm text-slate-300">
-                    <Users className="w-4 h-4 text-slate-500" />
-                    <span className="text-slate-500">CEO:</span>
-                    <span className="font-medium">{data.ceo}</span>
-                  </div>
-                  <div className="flex items-center gap-3 text-sm text-slate-300">
-                    <Globe className="w-4 h-4 text-slate-500" />
-                    <a
-                      href={`https://${data.website}`}
-                      className="text-blue-400 hover:underline"
-                    >
-                      {data.website}
-                    </a>
-                  </div>
-                </div>
-              </div>
-            </div>
-
             {/* Recent Developments */}
-            <div className="col-span-1 lg:col-span-2">
+            <div className="col-span-1 lg:col-span-3">
               <h3 className="text-lg font-semibold text-white mb-4">
                 Recent Developments
               </h3>
@@ -409,22 +541,77 @@ export const StockView = ({
 
               <div className="mt-4">
                 {newsLoading ? (
-                  <div className="text-slate-500 text-xs">Loading news...</div>
+                  <NewsListSkeleton />
                 ) : news.length > 0 ? (
-                  news
-                    .slice(0, 3)
-                    .map((item, index) => (
+                  news.slice(0, 3).map((item, index) => (
+                    <Fragment key={item.url ?? index}>
                       <NewsItem
-                        key={index}
                         source={item.source}
                         time={formatTime(item.time_published)}
                         title={item.title}
                         url={item.url}
                       />
-                    ))
+                    </Fragment>
+                  ))
                 ) : (
                   <div className="text-slate-500 text-xs">No recent news.</div>
                 )}
+              </div>
+            </div>
+
+            {/* Company Profile */}
+            <div className="col-span-1 lg:col-span-3">
+              <h3 className="text-lg font-semibold text-white mb-4">
+                About {data.name}
+              </h3>
+              <div className="bg-slate-900/40 rounded-xl p-6 border border-slate-800/60">
+                <div className="space-y-3 mb-6">
+                  <p className="text-sm text-slate-400 leading-relaxed">
+                    {displayedSummary}
+                  </p>
+                  {shouldTruncateSummary && (
+                    <button
+                      type="button"
+                      onClick={() => setSummaryExpanded((prev) => !prev)}
+                      className="text-xs font-medium text-primary hover:text-primary/80 transition-colors"
+                    >
+                      {isSummaryExpanded ? "Show less" : "Show more"}
+                    </button>
+                  )}
+                </div>
+                <div className="space-y-3">
+                  <div className="flex items-center gap-3 text-sm text-slate-300">
+                    <Building2 className="w-4 h-4 text-slate-500" />
+                    <span className="text-slate-500">Sector:</span>
+                    <span className="font-medium">{data.sector}</span>
+                  </div>
+                  <div className="flex items-center gap-3 text-sm text-slate-300">
+                    <BarChart2 className="w-4 h-4 text-slate-500" />
+                    <span className="text-slate-500">Industry:</span>
+                    <span className="font-medium">{data.industry}</span>
+                  </div>
+                  <div className="flex items-center gap-3 text-sm text-slate-300">
+                    <Users className="w-4 h-4 text-slate-500" />
+                    <span className="text-slate-500">CEO:</span>
+                    <span className="font-medium">{data.ceo}</span>
+                  </div>
+                  <div className="flex items-center gap-3 text-sm text-slate-300">
+                    <Globe className="w-4 h-4 text-slate-500" />
+                    <span className="text-slate-500">Website:</span>
+                    {websiteUrl ? (
+                      <a
+                        href={websiteUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-blue-400 hover:underline"
+                      >
+                        {websiteLabel}
+                      </a>
+                    ) : (
+                      <span className="font-medium text-slate-400">N/A</span>
+                    )}
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -457,6 +644,170 @@ export const StockView = ({
     </div>
   );
 };
+
+function StockViewSkeleton({
+  onBack,
+  ticker,
+}: {
+  onBack: () => void;
+  ticker?: string;
+}) {
+  return (
+    <div className="h-full flex flex-col overflow-hidden bg-slate-950/20">
+      <div className="px-6 py-4 border-b border-slate-800/50 flex items-center justify-between sticky top-0 bg-black/40 backdrop-blur-xl z-20">
+        <div className="flex items-center gap-4">
+          <button
+            onClick={onBack}
+            className="p-2 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white transition-colors"
+          >
+            <ArrowLeft size={20} />
+          </button>
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded bg-slate-900 animate-pulse" />
+            <div>
+              <SkeletonLine className="h-5 w-40 mb-2" />
+              <div className="flex items-center gap-2">
+                <SkeletonLine className="h-3 w-14" />
+                <SkeletonLine className="h-3 w-10" />
+                <SkeletonLine className="h-3 w-16" />
+              </div>
+            </div>
+          </div>
+        </div>
+        <div className="flex flex-col items-end gap-2">
+          <div className="flex items-center gap-2">
+            <SkeletonLine className="h-9 w-32" />
+            <SkeletonLine className="h-9 w-9" />
+            <SkeletonLine className="h-9 w-9" />
+          </div>
+          <SkeletonLine className="h-3 w-28" />
+        </div>
+      </div>
+
+      <div className="flex-1 overflow-y-auto custom-scrollbar">
+        <div className="p-8 max-w-7xl mx-auto space-y-8">
+          <div className="flex flex-col gap-6">
+            <div className="flex items-end gap-6">
+              <div>
+                <SkeletonLine className="h-12 w-48 mb-3" />
+                <SkeletonLine className="h-4 w-32" />
+              </div>
+              <div className="mb-2 pl-6 border-l border-slate-800">
+                <SkeletonLine className="h-3 w-20 mb-2" />
+                <SkeletonLine className="h-6 w-32" />
+              </div>
+            </div>
+            <div className="bg-slate-900/30 border border-slate-800/60 rounded-2xl p-6 relative overflow-hidden">
+              <div className="flex items-center justify-between mb-6">
+                <div className="flex flex-wrap gap-2">
+                  {Array.from({ length: 8 }).map((_, idx) => (
+                    <SkeletonLine key={idx} className="h-8 w-10" />
+                  ))}
+                </div>
+                <SkeletonLine className="h-3 w-24" />
+              </div>
+              <div className="h-[300px] w-full rounded-xl bg-slate-900/60 animate-pulse" />
+            </div>
+          </div>
+
+          <div>
+            <h3 className="text-lg font-semibold text-white mb-4">
+              Key Statistics
+            </h3>
+            <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-px bg-slate-800/50 rounded-xl overflow-hidden border border-slate-800/50">
+              {Array.from({ length: 10 }).map((_, idx) => (
+                <div
+                  key={idx}
+                  className="bg-slate-900/60 p-4 hover:bg-slate-800/60 transition-colors"
+                >
+                  <SkeletonLine className="h-3 w-20 mb-2" />
+                  <SkeletonLine className="h-5 w-24" />
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+            <div className="col-span-1 lg:col-span-3 space-y-4">
+              <h3 className="text-lg font-semibold text-white">
+                Recent Developments
+              </h3>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {Array.from({ length: 2 }).map((_, idx) => (
+                  <div
+                    key={idx}
+                    className="bg-slate-900/40 rounded-xl p-5 border border-slate-800/60"
+                  >
+                    <SkeletonLine className="h-3 w-24 mb-3" />
+                    <SkeletonLine className="h-4 w-3/4 mb-2" />
+                    <SkeletonLine className="h-3 w-full" />
+                  </div>
+                ))}
+              </div>
+              <NewsListSkeleton />
+            </div>
+
+            <div className="col-span-1 lg:col-span-3">
+              <h3 className="text-lg font-semibold text-white mb-4">
+                About {ticker?.toUpperCase() || "this company"}
+              </h3>
+              <div className="bg-slate-900/40 rounded-xl p-6 border border-slate-800/60">
+                <div className="space-y-3 mb-6">
+                  {Array.from({ length: 4 }).map((_, idx) => (
+                    <SkeletonLine key={idx} className="h-3 w-full" />
+                  ))}
+                </div>
+                <div className="space-y-4">
+                  {Array.from({ length: 4 }).map((_, idx) => (
+                    <div
+                      key={idx}
+                      className="flex items-center gap-3 text-sm text-slate-300"
+                    >
+                      <SkeletonLine className="w-5 h-5 rounded-full" />
+                      <SkeletonLine className="h-3 w-24" />
+                      <SkeletonLine className="h-3 flex-1" />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="p-6 border-t border-slate-800/50 bg-slate-900/30">
+        <div className="relative group max-w-4xl mx-auto">
+          <div className="absolute -inset-0.5 bg-gradient-to-r from-primary to-purple-600 rounded-xl opacity-20 transition duration-500 blur"></div>
+          <div className="relative flex items-center bg-slate-900 rounded-xl border border-slate-800 px-4 py-3 shadow-xl">
+            <SkeletonLine className="w-5 h-5 rounded-full mr-3" />
+            <SkeletonLine className="h-4 flex-1 mr-4" />
+            <div className="flex items-center gap-2">
+              <SkeletonLine className="h-8 w-8 rounded-lg" />
+              <SkeletonLine className="h-8 w-10 rounded-lg" />
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function NewsListSkeleton() {
+  return (
+    <div className="space-y-3">
+      {Array.from({ length: 3 }).map((_, idx) => (
+        <div
+          key={idx}
+          className="p-4 border border-slate-800/60 rounded-xl bg-slate-900/40"
+        >
+          <SkeletonLine className="h-3 w-24 mb-2" />
+          <SkeletonLine className="h-4 w-3/4 mb-2" />
+          <SkeletonLine className="h-3 w-full" />
+        </div>
+      ))}
+    </div>
+  );
+}
 
 const NewspaperIcon = ({
   size,

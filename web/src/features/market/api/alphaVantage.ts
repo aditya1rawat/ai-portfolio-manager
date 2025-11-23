@@ -100,7 +100,6 @@ export interface IntradaySeries {
 
 const API_KEY = process.env.ALPHA_VANTAGE_API_KEY || "demo";
 const BASE_URL = "https://www.alphavantage.co/query";
-const CACHE_DURATION = 60 * 60 * 1000; // 1 hour
 
 // Rate Limiter Configuration
 const RATE_LIMIT = 5; // requests
@@ -128,46 +127,15 @@ const waitForRateLimit = async () => {
   requestTimestamps.push(Date.now());
 };
 
-const fetchWithCache = async (url: string) => {
-  const cacheKey = `av_cache_${url}`;
-  const cachedItem = localStorage.getItem(cacheKey);
-
-  if (cachedItem) {
-    try {
-      const { timestamp, data } = JSON.parse(cachedItem);
-      if (Date.now() - timestamp < CACHE_DURATION) {
-        return data;
-      }
-    } catch (e) {
-      console.warn("Error parsing cache", e);
-      localStorage.removeItem(cacheKey);
-    }
-  }
-
-  // Apply rate limiting before network request
+const fetchAlphaVantage = async (url: string) => {
   await waitForRateLimit();
 
   const response = await fetch(url);
-  const data = await response.json();
-
-  // Don't cache error responses or rate limit messages
-  if (data.Information || data.Note || data["Error Message"]) {
-    return data;
+  if (!response.ok) {
+    throw new Error(`Alpha Vantage request failed: ${response.status}`);
   }
 
-  try {
-    localStorage.setItem(
-      cacheKey,
-      JSON.stringify({
-        timestamp: Date.now(),
-        data,
-      })
-    );
-  } catch (e) {
-    console.warn("Failed to cache data", e);
-  }
-
-  return data;
+  return response.json();
 };
 
 const getTimeFrom = () => {
@@ -189,7 +157,7 @@ export const fetchStockQuote = async (
   });
 
   try {
-    const data = await fetchWithCache(`${BASE_URL}?${params.toString()}`);
+    const data = await fetchAlphaVantage(`${BASE_URL}?${params.toString()}`);
     if (data["Global Quote"]) {
       return data["Global Quote"];
     }
@@ -210,7 +178,7 @@ export const fetchCompanyOverview = async (
   });
 
   try {
-    const data = await fetchWithCache(`${BASE_URL}?${params.toString()}`);
+    const data = await fetchAlphaVantage(`${BASE_URL}?${params.toString()}`);
     if (data.Symbol) {
       return data;
     }
@@ -232,7 +200,7 @@ export const fetchIntradaySeries = async (
   });
 
   try {
-    const data = await fetchWithCache(`${BASE_URL}?${params.toString()}`);
+    const data = await fetchAlphaVantage(`${BASE_URL}?${params.toString()}`);
     if (data["Time Series (5min)"]) {
       return data["Time Series (5min)"];
     }
@@ -260,7 +228,7 @@ export const fetchMarketNews = async (
   if (topics) params.append("topics", topics);
 
   try {
-    const data = await fetchWithCache(`${BASE_URL}?${params.toString()}`);
+    const data = await fetchAlphaVantage(`${BASE_URL}?${params.toString()}`);
 
     if (data.Information) {
       console.warn("Alpha Vantage API Information:", data.Information);

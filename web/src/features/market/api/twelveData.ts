@@ -1,6 +1,5 @@
 const API_KEY = process.env.TWELVE_DATA_API_KEY || "demo";
 const BASE_URL = "https://api.twelvedata.com";
-const CACHE_DURATION = 60 * 60 * 1000; // 1 hour
 
 // Rate Limiter Configuration
 const RATE_LIMIT = 8; // requests
@@ -28,43 +27,19 @@ const waitForRateLimit = async () => {
   requestTimestamps.push(Date.now());
 };
 
-const fetchWithCache = async (url: string) => {
-  const cacheKey = `td_cache_${url}`;
-  const cachedItem = localStorage.getItem(cacheKey);
-
-  if (cachedItem) {
-    try {
-      const { timestamp, data } = JSON.parse(cachedItem);
-      if (Date.now() - timestamp < CACHE_DURATION) {
-        return data;
-      }
-    } catch (e) {
-      console.warn("Error parsing cache", e);
-      localStorage.removeItem(cacheKey);
-    }
-  }
-
-  // Apply rate limiting before network request
+const fetchTwelveData = async (url: string) => {
   await waitForRateLimit();
 
   const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error(`Twelve Data request failed: ${response.status}`);
+  }
+
   const data = await response.json();
 
   if (data.code && data.code !== 200) {
     console.error("Twelve Data API Error:", data.message);
     return null;
-  }
-
-  try {
-    localStorage.setItem(
-      cacheKey,
-      JSON.stringify({
-        timestamp: Date.now(),
-        data,
-      })
-    );
-  } catch (e) {
-    console.warn("Failed to cache data", e);
   }
 
   return data;
@@ -148,7 +123,7 @@ export const fetchStockQuote = async (
   });
 
   try {
-    const data = await fetchWithCache(`${BASE_URL}/quote?${params.toString()}`);
+    const data = await fetchTwelveData(`${BASE_URL}/quote?${params.toString()}`);
     return data;
   } catch (error) {
     console.error("Failed to fetch stock quote:", error);
@@ -165,7 +140,7 @@ export const fetchCompanyProfile = async (
   });
 
   try {
-    const data = await fetchWithCache(
+    const data = await fetchTwelveData(
       `${BASE_URL}/profile?${params.toString()}`
     );
     return data;
@@ -188,7 +163,7 @@ export const fetchTimeSeries = async (
   });
 
   try {
-    const data = await fetchWithCache(
+    const data = await fetchTwelveData(
       `${BASE_URL}/time_series?${params.toString()}`
     );
     return data;

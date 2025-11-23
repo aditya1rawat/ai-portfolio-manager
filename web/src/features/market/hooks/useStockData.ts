@@ -1,16 +1,113 @@
 import { useState, useEffect } from "react";
-import {
-  fetchStockQuote,
-  fetchTimeSeries,
-  TwelveDataQuote,
-  TwelveDataTimeSeries,
-} from "../api/twelveData";
 import { fetchCompanyOverview } from "../api/alphaVantage";
+import {
+  fetchCompanyProfile as fetchFmpCompanyProfile,
+  fetchHistoricalPriceSeries,
+  FMPHistoricalPricePoint,
+} from "../api/fmp";
 import { AssetDetails } from "../utils/mockData";
+import {
+  fetchCompanyProfile as fetchFinnhubCompanyProfile,
+  fetchQuote as fetchFinnhubQuote,
+} from "../api/finnhub";
 
 export interface StockData extends AssetDetails {
   chartData?: { x: number; y: number }[];
+  afterHoursChange?: string;
 }
+
+const toNumber = (value?: number | string | null) => {
+  if (value === undefined || value === null) return null;
+  const parsed = typeof value === "string" ? parseFloat(value) : value;
+  if (Number.isFinite(parsed)) {
+    return parsed;
+  }
+  return null;
+};
+
+const formatLargeNumber = (value?: number | string | null) => {
+  const numeric = toNumber(value);
+  if (numeric === null) return "-";
+  if (numeric >= 1e12) return `${(numeric / 1e12).toFixed(2)}T`;
+  if (numeric >= 1e9) return `${(numeric / 1e9).toFixed(2)}B`;
+  if (numeric >= 1e6) return `${(numeric / 1e6).toFixed(2)}M`;
+  return numeric.toLocaleString();
+};
+
+const formatEmployees = (value?: number | string | null) => {
+  const numeric = toNumber(value);
+  if (numeric === null) return "N/A";
+  return Math.round(numeric).toLocaleString();
+};
+
+const normalizeWebsite = (url?: string | null) => {
+  if (!url) return "N/A";
+  return url.trim();
+};
+
+const formatVolume = (value?: string | number | null) => {
+  if (value === undefined || value === null) return "-";
+  const numeric =
+    typeof value === "string" ? parseFloat(value) : Number(value);
+  if (!Number.isFinite(numeric) || numeric <= 0) return "-";
+  if (numeric >= 1e9) return `${(numeric / 1e9).toFixed(1)}B`;
+  if (numeric >= 1e6) return `${(numeric / 1e6).toFixed(1)}M`;
+  return numeric.toLocaleString();
+};
+
+const formatNumberString = (value?: number | null, digits: number = 2) => {
+  if (value === undefined || value === null || Number.isNaN(value)) {
+    return "0.00";
+  }
+  return value.toFixed(digits);
+};
+
+const MS_IN_DAY = 24 * 60 * 60 * 1000;
+
+const RANGE_TO_DAYS: Record<string, number> = {
+  "1D": 2,
+  "5D": 5,
+  "1M": 30,
+  "6M": 180,
+  "1Y": 365,
+  "5Y": 365 * 5,
+};
+
+const filterHistoricalPriceData = (
+  data: FMPHistoricalPricePoint[],
+  timeRange: string
+) => {
+  if (!data?.length) return [];
+
+  const sorted = [...data].sort(
+    (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
+  );
+
+  if (timeRange === "MAX") {
+    return sorted;
+  }
+
+  if (timeRange === "YTD") {
+    const startOfYear = new Date(new Date().getFullYear(), 0, 1).getTime();
+    const filtered = sorted.filter(
+      (point) => new Date(point.date).getTime() >= startOfYear
+    );
+    return filtered.length > 1 ? filtered : sorted.slice(-30);
+  }
+
+  const days = RANGE_TO_DAYS[timeRange] ?? 30;
+  const cutoff = Date.now() - days * MS_IN_DAY;
+
+  let filtered = sorted.filter(
+    (point) => new Date(point.date).getTime() >= cutoff
+  );
+
+  if (filtered.length < 2) {
+    filtered = sorted.slice(-Math.min(sorted.length, Math.max(2, days)));
+  }
+
+  return filtered;
+};
 
 export const useStockData = (ticker: string, timeRange: string = "1D") => {
   const [data, setData] = useState<StockData | null>(null);
@@ -22,103 +119,103 @@ export const useStockData = (ticker: string, timeRange: string = "1D") => {
       setLoading(true);
       setError(null);
       try {
-        // Determine interval and outputsize based on timeRange
-        let interval = "5min";
-        let outputsize = 78; // 1 day of 5min bars (approx 6.5 hours)
-
-        switch (timeRange) {
-          case "1D":
-            interval = "5min";
-            outputsize = 78;
-            break;
-          case "5D":
-            interval = "30min";
-            outputsize = 65; // 5 days * 13 bars/day
-            break;
-          case "1M":
-            interval = "2h"; // 1 month
-            outputsize = 60;
-            break;
-          case "6M":
-            interval = "1day";
-            outputsize = 130; // ~21 trading days * 6
-            break;
-          case "YTD":
-          case "1Y":
-            interval = "1day";
-            outputsize = 260;
-            break;
-          case "5Y":
-            interval = "1week";
-            outputsize = 260;
-            break;
-          case "MAX":
-            interval = "1month";
-            outputsize = 120; // 10 years
-            break;
-          default:
-            interval = "5min";
-            outputsize = 78;
-        }
-
         // Fetch data in parallel
-        // Use Twelve Data for Price/Chart (Better Realtime/History)
-        // Use Alpha Vantage for Overview (Better Fundamentals: Market Cap, PE, etc.)
-        const [quote, overview, timeSeries] = await Promise.all([
-          fetchStockQuote(ticker),
+        const [
+          quote,
+          overview,
+          fmpProfile,
+          finnhubProfile,
+          historicalPrices,
+        ] = await Promise.all([
+          fetchFinnhubQuote(ticker),
           fetchCompanyOverview(ticker),
-          fetchTimeSeries(ticker, interval, outputsize),
+          fetchFmpCompanyProfile(ticker),
+          fetchFinnhubCompanyProfile(ticker),
+          fetchHistoricalPriceSeries(ticker),
         ]);
 
         if (!quote) {
           throw new Error("Failed to fetch stock data");
         }
 
-        // Process Chart Data
-        let chartData: { x: number; y: number }[] = [];
-        if (timeSeries && timeSeries.values) {
-          // Twelve Data returns values in reverse chronological order (newest first)
-          // We want chronological for the chart (oldest first)
-          const sortedValues = [...timeSeries.values].reverse();
-          chartData = sortedValues.map((val, index) => ({
-            x: index,
-            y: parseFloat(val.close),
-          }));
-        }
+        const filteredHistorical = filterHistoricalPriceData(
+          historicalPrices,
+          timeRange
+        );
+
+        const chartData =
+          filteredHistorical.length > 1
+            ? filteredHistorical.map((point) => ({
+                x: new Date(point.date).getTime(),
+                y: Number(point.price),
+              }))
+            : [];
+
+        const latestDailyVolume =
+          filteredHistorical.length > 0
+            ? filteredHistorical[filteredHistorical.length - 1].volume ?? null
+            : null;
+
+        const marketCapValue =
+          formatLargeNumber(
+            fmpProfile?.mktCap ??
+              overview?.MarketCapitalization ??
+              (finnhubProfile?.marketCapitalization
+                ? finnhubProfile.marketCapitalization * 1_000_000_000
+                : null)
+          ) ?? "-";
+        const dividendYield = overview?.DividendYield
+          ? (parseFloat(overview.DividendYield) * 100).toFixed(2) + "%"
+          : fmpProfile?.lastDiv
+          ? `$${Number(fmpProfile.lastDiv).toFixed(2)}`
+          : "-";
+        const description =
+          fmpProfile?.description?.trim() ||
+          overview?.Description ||
+          "No description available.";
+        const sector =
+          fmpProfile?.sector || overview?.Sector || finnhubProfile?.finnhubIndustry || "-";
+        const industry =
+          fmpProfile?.industry ||
+          overview?.Industry ||
+          finnhubProfile?.finnhubIndustry ||
+          "-";
+        const employees = formatEmployees(fmpProfile?.fullTimeEmployees);
+        const ceo = fmpProfile?.ceo || "N/A";
+        const website = normalizeWebsite(
+          fmpProfile?.website || finnhubProfile?.weburl
+        );
 
         // Combine data
         const combinedData: StockData = {
-          symbol: ticker,
-          name: quote.name || ticker,
-          exchange: quote.exchange || "NASDAQ",
-          currency: quote.currency || "USD",
-          price: parseFloat(quote.close).toFixed(2),
-          change: parseFloat(quote.change).toFixed(2),
-          changePercent: quote.percent_change + "%",
-          trend: parseFloat(quote.change) >= 0 ? "up" : "down",
-          afterHours: "0.00", // Not available directly
-          marketCap: overview
-            ? (parseInt(overview.MarketCapitalization) / 1000000000000).toFixed(
-                2
-              ) + "T"
-            : "-",
+          symbol: ticker.toUpperCase(),
+          name:
+            finnhubProfile?.name ||
+            fmpProfile?.companyName ||
+            ticker.toUpperCase(),
+          exchange: finnhubProfile?.exchange || "NASDAQ",
+          currency: finnhubProfile?.currency || "USD",
+          price: formatNumberString(quote.c),
+          change: formatNumberString(quote.d),
+          changePercent: `${formatNumberString(quote.dp)}%`,
+          trend: (quote.d ?? 0) >= 0 ? "up" : "down",
+          afterHours: formatNumberString(quote.c),
+          afterHoursChange: formatNumberString(quote.dp),
+          marketCap: marketCapValue,
           peRatio: overview?.PERatio || "-",
-          dividend: overview?.DividendYield
-            ? (parseFloat(overview.DividendYield) * 100).toFixed(2) + "%"
-            : "-",
-          volume: (parseInt(quote.volume) / 1000000).toFixed(1) + "M",
-          avgVolume:
-            (parseInt(quote.average_volume) / 1000000).toFixed(1) + "M",
-          high52: quote.fifty_two_week?.high || "-",
-          low52: quote.fifty_two_week?.low || "-",
-          open: parseFloat(quote.open).toFixed(2),
-          prevClose: parseFloat(quote.previous_close).toFixed(2),
-          description: overview?.Description || "No description available.",
-          sector: overview?.Sector || "-",
-          industry: overview?.Industry || "-",
-          employees: "N/A", // Not in AV Overview directly (SharesOutstanding is different)
-          ceo: "N/A", // Not in AV Overview
-          website: "N/A",
+          dividend: dividendYield,
+          volume: formatVolume(latestDailyVolume),
+          avgVolume: formatVolume(fmpProfile?.volAvg ?? null),
+          high52: overview?.["52WeekHigh"] || "-",
+          low52: overview?.["52WeekLow"] || "-",
+          open: formatNumberString(quote.o),
+          prevClose: formatNumberString(quote.pc),
+          description,
+          sector,
+          industry,
+          employees,
+          ceo,
+          website,
           chartData,
         };
 
