@@ -374,7 +374,35 @@ export const StockView = ({
                     )}
                   </div>
                   <div className="text-xs text-slate-500 flex items-center gap-2">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                    {(() => {
+                      // NYSE hours: 9:30am - 4:00pm ET, Monday to Friday
+                      const now = new Date();
+                      // Convert to US Eastern Time
+                      const nowEST = new Date(
+                        now.toLocaleString("en-US", {
+                          timeZone: "America/New_York",
+                        })
+                      );
+                      const day = nowEST.getDay(); // 0=Sunday, 6=Saturday
+                      const hours = nowEST.getHours();
+                      const minutes = nowEST.getMinutes();
+                      const openMinutes = 9 * 60 + 30; // 9:30am
+                      const closeMinutes = 16 * 60; // 4:00pm
+                      const nowMinutes = hours * 60 + minutes;
+                      const isWeekday = day >= 1 && day <= 5;
+                      const isOpen =
+                        isWeekday &&
+                        nowMinutes >= openMinutes &&
+                        nowMinutes < closeMinutes;
+
+                      return (
+                        <span
+                          className={`w-2 h-2 rounded-full animate-pulse ${
+                            isOpen ? "bg-emerald-500" : "bg-red-500"
+                          }`}
+                        ></span>
+                      );
+                    })()}
                     {(() => {
                       // NYSE hours: 9:30am - 4:00pm ET, Monday to Friday
                       const now = new Date();

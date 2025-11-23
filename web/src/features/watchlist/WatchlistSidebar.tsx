@@ -227,7 +227,7 @@ export const WatchlistSidebar = ({
   };
 
   return (
-    <div className="w-72 space-y-6 shrink-0 h-full flex flex-col">
+    <div className="w-72 space-y-6 shrink-0 h-full flex flex-col ml-4">
       <div className="flex items-center justify-between text-slate-200 mb-2">
         <div className="flex items-center gap-2 font-medium">Lists</div>
       </div>

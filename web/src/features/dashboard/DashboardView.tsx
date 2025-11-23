@@ -201,9 +201,6 @@ export const DashboardView = () => {
       <div className="space-y-10">
         {/* Tabs */}
         <div className="space-y-3">
-          <div className="flex items-center justify-between text-xs uppercase tracking-[0.4em] text-slate-500">
-            <span>Signal layers</span>
-          </div>
           <div className="flex flex-col gap-3">
             <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar border-b border-slate-800/50">
               {signalTabs.map((tab) => {

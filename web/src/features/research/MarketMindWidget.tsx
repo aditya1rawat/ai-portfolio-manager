@@ -1,22 +1,95 @@
 import { useState } from 'react';
 import { GoogleGenAI } from "@google/genai";
-import { 
-  BrainCircuit, 
-  Share2, 
-  History, 
-  Minimize2, 
-  Maximize2, 
-  Activity, 
-  Search, 
-  ShieldAlert, 
-  LayoutGrid, 
+import {
+  BrainCircuit,
+  Share2,
+  History,
+  Minimize2,
+  Maximize2,
+  Activity,
+  Search,
+  ShieldAlert,
+  LayoutGrid,
   ExternalLink,
   ChevronDown,
   ChevronUp,
-  Sparkles
+  Sparkles,
+  Info,
+  ArrowUpRight,
+  ArrowDownRight
 } from 'lucide-react';
 import { ANALYSTS, ANALYST_SCHEMA, MANAGER_SCHEMA } from '@/config/constants';
 import { Gauge, SentimentBar } from '@/components/ui';
+
+type Holding = {
+  ticker: string;
+  name: string;
+  shares: number;
+  costBasis: number;
+  currentPrice: number;
+  context: string;
+};
+
+const CURRENT_HOLDINGS: Holding[] = [
+  {
+    ticker: 'NVDA',
+    name: 'NVIDIA Corp.',
+    shares: 80,
+    costBasis: 108.45,
+    currentPrice: 124.88,
+    context: 'Core AI compute anchor; monitoring supply chain tightness and China mix.'
+  },
+  {
+    ticker: 'MSFT',
+    name: 'Microsoft',
+    shares: 55,
+    costBasis: 418.40,
+    currentPrice: 498.12,
+    context: 'Copilot adoption + cloud backlog; watch FX drag and Azure margin cadence.'
+  },
+  {
+    ticker: 'JPM',
+    name: 'JPMorgan Chase',
+    shares: 110,
+    costBasis: 190.50,
+    currentPrice: 184.32,
+    context: 'Balance sheet hedge vs. credit; NIM compression creating drawdown risk.'
+  },
+  {
+    ticker: 'TSLA',
+    name: 'Tesla',
+    shares: 45,
+    costBasis: 272.10,
+    currentPrice: 261.04,
+    context: 'Tactical trade around deliveries / IR updates; margin reset still in play.'
+  }
+];
+
+const priceFormatter = new Intl.NumberFormat('en-US', {
+  style: 'currency',
+  currency: 'USD',
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2
+});
+
+const currencyFormatter = new Intl.NumberFormat('en-US', {
+  style: 'currency',
+  currency: 'USD',
+  maximumFractionDigits: 0
+});
+
+const formatPrice = (value: number) => priceFormatter.format(value);
+const formatShares = (value: number) => value.toLocaleString('en-US');
+const formatSignedCurrency = (value: number) => {
+  const formatted = currencyFormatter.format(Math.abs(value));
+  return value >= 0 ? `+${formatted}` : `-${formatted}`;
+};
+const formatSignedPercent = (value: number) => {
+  const formatted = Math.abs(value).toFixed(1);
+  return value >= 0 ? `+${formatted}%` : `-${formatted}%`;
+};
+const getPnlValue = (holding: Holding) => (holding.currentPrice - holding.costBasis) * holding.shares;
+const getPnlPercent = (holding: Holding) => ((holding.currentPrice - holding.costBasis) / holding.costBasis) * 100;
 
 export const MarketMindWidget = ({ isExpanded, onToggleExpand }: { isExpanded: boolean, onToggleExpand: () => void }) => {
   const [input, setInput] = useState('');
@@ -53,8 +126,9 @@ export const MarketMindWidget = ({ isExpanded, onToggleExpand }: { isExpanded: b
     }
   };
 
-  const handleAnalyze = async () => {
-    if (!input) return;
+  const handleAnalyze = async (customPrompt?: string) => {
+    const prompt = (customPrompt ?? input).trim();
+    if (!prompt) return;
     setIsAnalyzing(true);
     setAnalystResults({});
     setManagerResult(null);
@@ -73,7 +147,7 @@ export const MarketMindWidget = ({ isExpanded, onToggleExpand }: { isExpanded: b
             
             const response = await ai.models.generateContent({
                 model: 'gemini-2.5-flash',
-                contents: `Analyze "${input}". ${analyst.prompt}\n\nIMPORTANT: Return only valid JSON matching this schema. Do not use Markdown.\n${schemaJson}`,
+                contents: `Analyze "${prompt}". ${analyst.prompt}\n\nIMPORTANT: Return only valid JSON matching this schema. Do not use Markdown.\n${schemaJson}`,
                 config: {
                     systemInstruction: `You are the ${analyst.name}. Be critical, concise, and professional. Return raw JSON only.`,
                     tools: [{ googleSearch: {} }],
@@ -113,7 +187,7 @@ export const MarketMindWidget = ({ isExpanded, onToggleExpand }: { isExpanded: b
         const briefing = JSON.stringify(resultsMap, null, 2);
         const managerPrompt = `
             You are the Portfolio Manager of a top-tier hedge fund.
-            Review the following reports from your 6 specialized analysts regarding: "${input}".
+            Review the following reports from your 6 specialized analysts regarding: "${prompt}".
             
             Analyst Reports:
             ${briefing}
@@ -163,9 +237,94 @@ export const MarketMindWidget = ({ isExpanded, onToggleExpand }: { isExpanded: b
     setExpandedAnalyst(expandedAnalyst === id ? null : id);
   };
 
+  const buildPositionPrompt = (holding: Holding) => {
+    const pnlValue = getPnlValue(holding);
+    const pnlPercent = getPnlPercent(holding);
+    return `We currently hold ${formatShares(holding.shares)} shares of ${holding.ticker} (${holding.name}). Cost basis ${formatPrice(holding.costBasis)}, trading ${formatPrice(holding.currentPrice)}, net P&L ${formatSignedCurrency(pnlValue)} (${formatSignedPercent(pnlPercent)}). Context: ${holding.context}. Provide an updated risk view, catalysts, and actionable plan.`;
+  };
+
+  const handleAnalyzePosition = async (holding: Holding) => {
+    const prompt = buildPositionPrompt(holding);
+    setInput(prompt);
+    await handleAnalyze(prompt);
+  };
+
   return (
     <div className={`h-full flex flex-col bg-slate-950/30 border-l border-slate-800/50 backdrop-blur-sm transition-all duration-300 ${isExpanded ? 'shadow-2xl shadow-black/50' : ''}`}>
       
+      {/* Current Holdings */}
+      <div className="px-5 pt-5 pb-4 border-b border-slate-800/50">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <div>
+              <p className="text-[10px] font-semibold uppercase tracking-[0.35em] text-slate-500">
+                Positions
+              </p>
+            </div>
+          </div>
+        </div>
+        <div className="mt-3 flex flex-col gap-3">
+          {CURRENT_HOLDINGS.map((holding) => {
+            const pnlValue = getPnlValue(holding);
+            const pnlPercent = getPnlPercent(holding);
+            const pnlPositive = pnlValue >= 0;
+            const TrendIcon = pnlPositive ? ArrowUpRight : ArrowDownRight;
+            const marketValue = holding.currentPrice * holding.shares;
+            return (
+              <div
+                key={holding.ticker}
+                className="rounded-xl border border-slate-800/70 bg-slate-950/60 p-4 shadow-inner shadow-black/20 hover:border-slate-700 transition-colors"
+              >
+                <div className="flex items-center justify-between mb-3">
+                  <div>
+                    <p className="text-sm font-semibold text-white tracking-wide">{holding.ticker}</p>
+                    <p className="text-[10px] uppercase tracking-[0.3em] text-slate-500">{holding.name}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleAnalyzePosition(holding)}
+                    className="p-2 rounded-full border border-slate-700/80 text-slate-400 hover:text-primary hover:border-primary/60 bg-slate-900 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                    aria-label={`Analyze ${holding.ticker}`}
+                    title="Analyze position"
+                    disabled={isAnalyzing}
+                  >
+                    <Sparkles size={14} />
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-3 text-[11px] text-slate-400">
+                  <div>
+                    <p className="uppercase tracking-[0.25em] text-[9px] text-slate-500">Mkt val</p>
+                    <p className="font-mono text-sm text-white">{formatPrice(marketValue)}</p>
+                    <p className="text-[10px]">{formatShares(holding.shares)} sh</p>
+                  </div>
+                  <div>
+                    <p className="uppercase tracking-[0.25em] text-[9px] text-slate-500">Avg cost</p>
+                    <p className="font-mono text-sm text-white">{formatPrice(holding.costBasis)}</p>
+                    <p className="text-[10px] text-slate-500">per share</p>
+                  </div>
+                  <div>
+                    <p className="uppercase tracking-[0.25em] text-[9px] text-slate-500">1D P&amp;L</p>
+                    <p className={`flex items-center gap-1 text-sm font-semibold ${pnlPositive ? 'text-emerald-400' : 'text-red-400'}`}>
+                      <TrendIcon size={12} />
+                      {formatSignedCurrency(pnlValue)}
+                    </p>
+                    <p className={`text-[10px] ${pnlPositive ? 'text-emerald-300' : 'text-red-300'}`}>
+                      {formatSignedPercent(pnlPercent)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="uppercase tracking-[0.25em] text-[9px] text-slate-500">Mark</p>
+                    <p className="font-mono text-[12px] text-white">{formatPrice(holding.currentPrice)}</p>
+                    <p className="text-[10px] text-slate-500">last trade</p>
+                  </div>
+                </div>
+                <p className="text-[10px] text-slate-500 mt-3 leading-relaxed">{holding.context}</p>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
       {/* Header */}
       <div className="flex items-center justify-between px-5 py-4 border-b border-slate-800/50">
         <div className="flex items-center gap-2">
